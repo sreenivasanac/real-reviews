@@ -1,0 +1,20 @@
+# systemd unit for Review Sieve. One process: jobs are held in memory.
+[Unit]
+Description=Review Sieve (real-reviews)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=agent
+WorkingDirectory=/home/agent/apps/real-reviews
+ExecStart=/usr/bin/python3 server.py
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/home/agent/apps/real-reviews/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

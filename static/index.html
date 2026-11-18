@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Sieve</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #EEF3F1; --surface: #FBFCFB; --ink: #12302F; --muted: #5C716F; --line: #D3DDDA;
+    /* one colour per review tag; used by the composition bar, the tags and the filters */
+    --detailed: #0F5C56; --brief: #6FB3A8; --generic: #E3C173; --empty: #B9C2BF; --suspicious: #7B3B63;
+    --star: #D9960F; --danger: #9A2B2B;
+    --display: "Bricolage Grotesque", system-ui, sans-serif; --reading: "Newsreader", Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--display); }
+  main { max-width: 900px; margin: 0 auto; padding: 40px 20px 96px; }
+  a { color: var(--detailed); }
+  h1 { font-size: clamp(2rem, 6vw, 3.3rem); line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 16px; max-width: 18ch; }
+  h2 { font-size: 1.35rem; font-weight: 600; margin: 48px 0 12px; }
+  h3 { font-size: 1rem; font-weight: 600; margin: 0 0 4px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  .lede { font: 1.2rem/1.5 var(--reading); color: var(--muted); }
+  .brand { font-weight: 800; margin-bottom: 56px; display: flex; justify-content: space-between; align-items: baseline; }
+  .muted { color: var(--muted); } .small { font-size: 0.875rem; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-top: 20px; }
+  .error { color: var(--danger); font-weight: 600; margin-top: 12px; }
+  [hidden] { display: none !important; }
+  .link { font: inherit; background: none; border: 0; padding: 0; color: var(--detailed); text-decoration: underline; cursor: pointer; text-align: left; }
+  :focus-visible { outline: 3px solid var(--brief); outline-offset: 2px; }
+  button.go { font: inherit; font-weight: 600; padding: 13px 20px; border: 0; border-radius: 10px; background: var(--ink); color: var(--paper); cursor: pointer; }
+  button.go:disabled { opacity: 0.5; cursor: wait; }
+  input[type=text], input[type=password], input[type=search], select { font: inherit; padding: 12px 14px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--surface); color: var(--ink); min-width: 0; }
+
+  /* search */
+  .ask { display: grid; grid-template-columns: 1fr 220px; gap: 8px; margin-top: 28px; position: relative; }
+  .ask label { display: block; font-size: 0.85rem; color: var(--muted); }
+  .ask input { width: 100%; margin-top: 4px; }
+  #suggest { position: absolute; left: 0; right: 0; top: 100%; margin: 6px 0 0; padding: 6px; list-style: none; background: var(--surface); border: 1.5px solid var(--ink); border-radius: 12px; z-index: 5; box-shadow: 0 12px 28px rgba(18,48,47,.16); }
+  #suggest li { padding: 10px 12px; border-radius: 8px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+  #suggest li[aria-selected=true] { background: var(--paper); }
+  #suggest .note { padding: 10px 12px; color: var(--muted); cursor: default; }
+  .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+  .tile { text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; }
+  .tile:hover { border-color: var(--ink); }
+  .tile b { display: block; }
+
+  /* setup */
+  .src { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .src input { margin-top: 5px; accent-color: var(--detailed); }
+  .src img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; }
+  .badge { font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--paper); border: 1px solid var(--line); white-space: nowrap; }
+  label.field { display: block; margin-top: 14px; font-weight: 600; }
+  label.field input, label.field select { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; cursor: pointer; }
+  label.check input { margin-top: 5px; accent-color: var(--detailed); }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 4px; }
+  td, th { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; font-weight: 400; }
+  th { color: var(--muted); font-size: 0.85rem; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 0; padding-left: 12px; }
+  tr.total td { border-bottom: 0; font-weight: 800; }
+  .scroll-x { overflow-x: auto; }
+
+  /* progress */
+  .spin { width: 16px; height: 16px; margin: 4px 0 0 1px; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--detailed); animation: spin 0.8s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .track { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; margin-top: 12px; }
+  .track i { display: block; height: 100%; width: 0; background: var(--detailed); transition: width 0.4s; }
+
+  /* result */
+  .verdict { font: 1.3rem/1.5 var(--reading); max-width: 62ch; margin-top: 24px; }
+  .sieve { display: flex; height: 54px; border-radius: 10px; overflow: hidden; margin: 12px 0 10px; }
+  .sieve button { border: 0; padding: 0; cursor: pointer; min-width: 4px; transition: opacity 0.2s; }
+  .sieve.filtered button:not(.on) { opacity: 0.25; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 10px 0; }
+  .chip { font: inherit; font-size: 0.9rem; padding: 6px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+  .chip.on { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+  ul.plain { list-style: none; padding: 0; margin: 0; }
+  ul.plain li { padding: 12px 0; border-bottom: 1px solid var(--line); max-width: 72ch; }
+  ul.plain li b { font-weight: 600; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  .tools input[type=search] { flex: 1 1 220px; padding: 9px 12px; }
+  .tools select { padding: 9px 12px; }
+  .pager { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 16px 0; }
+  .pager button { font: inherit; min-width: 40px; padding: 8px 12px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .pager button[aria-current=page] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .pager button:disabled { opacity: 0.4; cursor: default; }
+
+  .review { padding: 20px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 44px 1fr; gap: 0 14px; }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--line); display: grid; place-items: center; font-weight: 600; overflow: hidden; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .who { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+  .who .name { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 0.9rem; color: var(--muted); margin-top: 4px; }
+  .stars { color: var(--star); letter-spacing: 1px; font-size: 1rem; }
+  .why { position: relative; display: inline-block; }
+  .tag { font: inherit; font-size: 0.8rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 0; color: #fff; cursor: help; }
+  .tag.generic, .tag.empty, .tag.brief { color: var(--ink); }
+  .pop { display: none; position: absolute; z-index: 6; top: calc(100% + 8px); left: 0; width: min(330px, 78vw); background: var(--ink); color: var(--paper); border-radius: 12px; padding: 14px; font-size: 0.85rem; line-height: 1.4; box-shadow: 0 12px 28px rgba(18,48,47,.25); }
+  .why:hover .pop, .why:focus-within .pop, .why.open .pop { display: block; }
+  .pop p { margin: 0 0 10px; color: var(--paper); }
+  .sig { display: grid; grid-template-columns: 1fr 70px 34px; gap: 8px; align-items: center; padding: 3px 0; }
+  .sig i { height: 6px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; display: block; }
+  .sig i b { display: block; height: 100%; background: var(--brief); }
+  .sig span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .review h3 { margin-top: 10px; }
+  .review p.text { font: 1.08rem/1.6 var(--reading); margin: 8px 0 6px; max-width: 70ch; white-space: pre-line; }
+  .review p.text.clamp { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+  mark { background: #F6E3A6; color: inherit; border-radius: 2px; }
+  .shots { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 6px; }
+  .shots button { padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: zoom-in; width: 92px; height: 92px; background: var(--line); }
+  .shots img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  details.reply { margin: 8px 0; border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); font-size: 0.95rem; max-width: 68ch; }
+  details.reply summary { cursor: pointer; }
+  .foot { font-size: 0.85rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-top: 6px; }
+  .meter { display: inline-block; width: 64px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; vertical-align: middle; margin-left: 6px; }
+  .meter i { display: block; height: 100%; background: var(--detailed); }
+
+  dialog { border: 0; border-radius: 16px; padding: 0; background: var(--surface); color: var(--ink); max-width: min(560px, 94vw); width: 100%; max-height: 88vh; }
+  dialog::backdrop { background: rgba(18,48,47,.55); }
+  dialog .inner { padding: 22px; }
+  dialog .close { position: sticky; top: 0; float: right; font: inherit; border: 0; background: var(--paper); border-radius: 8px; padding: 6px 12px; cursor: pointer; margin: 12px 12px 0 0; }
+  #lightbox { max-width: min(1000px, 96vw); background: #0d1f1e; }
+  #lightbox img { display: block; max-width: 100%; max-height: 80vh; margin: 0 auto; }
+  #lightbox .bar { display: flex; justify-content: space-between; padding: 10px; }
+  #lightbox button { font: inherit; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .mini { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  @media (max-width: 640px) { .ask { grid-template-columns: 1fr; } .review { grid-template-columns: 1fr; } .review > .avatar { display: none; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span id="brand"></span><button class="link" id="restart" hidden>Check another business</button></div>
+
+  <section id="v-start">
+    <h1>Read the reviews a real customer would write.</h1>
+    <p class="lede">Search for a business. Its reviews on Google, Yelp, Tripadvisor and Trustpilot get read and judged, the generic and empty ones are set aside, and you see what the place is really like.</p>
+    <form class="ask" id="f-search" autocomplete="off">
+      <label>Business name, or a Google Maps link
+        <input type="text" id="q" role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list" placeholder="e.g. Nissan of Gilroy" required>
+      </label>
+      <label>Near <span class="small">(optional)</span>
+        <input type="text" id="near" placeholder="City or area">
+      </label>
+      <ul id="suggest" role="listbox" hidden></ul>
+    </form>
+    <p class="error" id="e-start" hidden></p>
+    <p class="muted small" style="margin-top:16px">Searching is free. Judging runs on your own Jev and Grok API keys, and you see the cost before anything is spent.</p>
+    <div id="mine-wrap" hidden><h2>Your recent places</h2><div class="rows" id="mine"></div></div>
+    <div id="recent-wrap" hidden><h2>Recently audited</h2><p class="muted small">Finished audits open straight away, at no cost.</p><div class="rows" id="recent"></div></div>
+  </section>
+
+  <section id="v-progress" hidden>
+    <h1 id="p-title"></h1>
+    <p class="lede" id="p-label"></p>
+    <div class="track"><i id="p-bar"></i></div>
+    <p class="muted small" id="p-note" style="margin-top:14px"></p>
+  </section>
+
+  <section id="v-ready" hidden>
+    <h1 id="r-name"></h1>
+    <p class="lede" id="r-sub"></p>
+    <p id="r-saved" hidden><button class="link" id="b-saved"></button></p>
+    <form id="f-run">
+      <div class="panel">
+        <h3>Where to read reviews</h3>
+        <p class="muted small">Untick any listing that is not this business.</p>
+        <div id="srcs"></div>
+        <label class="field">Reviews to read per site
+          <select id="per-site"></select>
+        </label>
+      </div>
+      <div class="panel">
+        <h3>What this audit will cost you</h3>
+        <p class="muted small">Charged by each provider to your own key. These are estimates.</p>
+        <table><tbody id="cost"></tbody></table>
+        <label class="check"><input type="checkbox" id="use-pangram"><span id="pangram-label"></span></label>
+        <label class="field">Jev key <span class="muted small">typesafe.ai</span><input type="password" id="k-jev" autocomplete="off" required></label>
+        <label class="field">Grok key <span class="muted small">x.ai</span><input type="password" id="k-grok" autocomplete="off" required></label>
+        <label class="field" id="row-pangram" hidden>Pangram key <span class="muted small">pangram.com</span><input type="password" id="k-pangram" autocomplete="off"></label>
+        <label class="check"><input type="checkbox" id="remember"><span>Remember these keys in this browser <span class="muted small">(stored on this device only)</span></span></label>
+        <p class="error" id="e-run" hidden></p>
+        <p style="margin-top:18px"><button class="go" id="b-run"></button></p>
+        <p class="muted small">Keys travel over HTTPS, are used for this one run and are not stored on the server.</p>
+      </div>
+    </form>
+  </section>
+
+  <section id="v-result" hidden>
+    <h1 id="x-headline"></h1>
+    <p class="muted" id="x-place"></p>
+    <div class="scroll-x"><table id="x-sources"></table></div>
+    <p class="verdict" id="x-verdict"></p>
+    <p class="muted" id="x-more"></p>
+    <p><button class="link" id="b-share">Copy a link to this audit</button> <span class="muted small" id="share-done" hidden>Link copied.</span></p>
+
+    <h2>What the reviews are made of</h2>
+    <p class="muted small">Each review was tagged by a model. Select a part to read those reviews; hover a tag on any review to see why it got it.</p>
+    <div class="sieve" id="sieve" role="group" aria-label="Reviews by tag"></div>
+    <div class="chips" id="legend"></div>
+
+    <h2>Watch out for</h2>
+    <ul class="plain" id="x-problems"></ul>
+    <h2>What it does well</h2>
+    <ul class="plain" id="x-strengths"></ul>
+    <div id="x-patterns-wrap"><h2>Signs the rating is being pushed up</h2><ul class="plain" id="x-patterns"></ul></div>
+
+    <h2 id="x-list-title" tabindex="-1"></h2>
+    <div class="tools">
+      <input type="search" id="find" placeholder="Search in reviews, e.g. warranty" aria-label="Search in reviews">
+      <select id="sort" aria-label="Sort reviews">
+        <option value="trust">Most trusted first</option><option value="new">Newest first</option><option value="old">Oldest first</option>
+        <option value="low">Lowest stars first</option><option value="high">Highest stars first</option><option value="helpful">Most helpful first</option>
+      </select>
+    </div>
+    <div class="chips" id="f-source"></div>
+    <div class="chips" id="f-stars"></div>
+    <div class="chips" id="f-more"></div>
+    <div class="chips" id="f-topic"></div>
+    <div id="x-list"></div>
+    <nav class="pager" id="pager" aria-label="Review pages"></nav>
+    <p class="muted small" id="x-foot" style="margin-top:40px"></p>
+  </section>
+</main>
+
+<dialog id="profile"><button class="close" data-close>Close</button><div class="inner" id="profile-body"></div></dialog>
+<dialog id="lightbox"><img id="lb-img" alt="Photo attached to the review"><div class="bar"><button id="lb-prev">Previous</button><span id="lb-count" style="color:#fff;align-self:center"></span><span><button id="lb-next">Next</button> <button data-close>Close</button></span></div></dialog>
+
+<script>
+// --- config ------------------------------------------------------------------
+const APP_NAME = "Review Sieve";
+const PAGE_SIZE = 20, SUGGEST_DELAY_MS = 200, SUGGEST_MIN_CHARS = 3, MY_RECENTS_MAX = 8;
+const SOURCES = { google: "Google Maps", yelp: "Yelp", tripadvisor: "Tripadvisor", trustpilot: "Trustpilot" };
+const TAGS = {  // order = order in the composition bar; `means` is the first line of the "why" popover
+  genuine_detailed: { label: "Genuine", css: "detailed", means: "Reads as a real customer's first-hand account, with concrete details or photos of their own visit." },
+  genuine_brief:    { label: "Likely genuine", css: "brief", means: "Plausibly a real customer. Short, but says something specific or gives an honest mixed opinion." },
+  generic:          { label: "Generic", css: "generic", means: "Has text but nothing a reader can use: stock praise or a vague complaint, often written because staff asked." },
+  empty:            { label: "No text", css: "empty", means: "A star rating with no text, so there is nothing to judge." },
+  suspicious:       { label: "Suspicious", css: "suspicious", means: "Looks fabricated, paid for, machine-written or written by the business or a competitor." },
+};
+const GENUINE = ["genuine_detailed", "genuine_brief"];
+const SIGNALS = [  // what the judging model answered about each review, shown in the "why" popover
+  ["genuine", "A real customer's own experience"], ["specifics", "Gives specific details"], ["balanced", "Mentions good and bad"],
+  ["reviewer_credible", "Reviewer looks like a real person"], ["solicited", "Probably asked for by staff"],
+  ["surge", "Posted during a surge of reviews"], ["ai_written", "Reads as AI-written"],
+];
+const TOPICS = { staff_and_service: "Staff and service", quality: "Quality", price_and_billing: "Price and billing",
+  waiting_and_scheduling: "Waiting and scheduling", cleanliness_and_premises: "Cleanliness and premises" };
+
+const $ = id => document.getElementById(id);
+// tiny DOM builder; text always goes through textContent, so review text can never inject markup
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) el[k] = v; else if (k === "style") el.style.cssText = v; else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+const usd = n => n < 0.01 ? "under $0.01" : "$" + n.toFixed(2);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const show = id => { for (const s of document.querySelectorAll("main > section")) s.hidden = s.id !== id; $("restart").hidden = id === "v-start"; window.scrollTo(0, 0); };
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({ error: "The server gave an unreadable answer." }));
+  if (!r.ok) throw new Error(j.error || "Something went wrong.");
+  return j;
+}
+const fail = (id, msg) => { $(id).textContent = msg; $(id).hidden = !msg; };
+const store = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+const img = (src, alt) => h("img", { src, alt: alt || "", loading: "lazy", referrerpolicy: "no-referrer", onerror: e => e.target.remove() });
+// Google serves any size of a review photo from the same address; ask for a small one in lists
+const thumb = url => url.includes("googleusercontent.com") ? url.replace(/=[a-z0-9-]+$/i, "=w240-h240-c") : url;
+
+function avatar(a) {
+  const initial = (a.name || "?").slice(0, 1).toUpperCase(), box = h("div", { class: "avatar", "aria-hidden": "true" }, initial);
+  if (a.avatar) box.replaceChildren(h("img", { src: a.avatar, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: () => box.replaceChildren(initial) }));
+  return box;
+}
+let job = null, result = null, view = null;
+
+// --- home: search, suggestions, recents ---------------------------------------
+$("brand").textContent = APP_NAME; document.title = APP_NAME;
+$("restart").onclick = () => { history.replaceState(null, "", location.pathname); home(); };
+$("near").value = localStorage.getItem("near") || "";
+let hits = [], active = -1, timer = null, seq = 0;
+let st = crypto.randomUUID();  // one token per typing session, renewed after a pick (how Google bills autocomplete)
+const looksPasted = t => /https?:\/\/|goo\.gl|0x[0-9a-f]+:0x|^ChIJ/i.test(t);
+
+function home() {
+  show("v-start"); fail("e-start", "");
+  const mine = store.get("recents") || [];
+  $("mine-wrap").hidden = !mine.length;
+  $("mine").replaceChildren(...mine.map(m => h("button", { class: "tile", onclick: () => m.audited ? loadSaved(m.key) : choose(m.pick) },
+    h("b", {}, m.name), h("span", { class: "muted small" }, m.address || ""), h("br"), h("span", { class: "small" }, m.audited ? "Open the audit" : "Continue"))));
+  api("/api/recent").then(({ results }) => {
+    $("recent-wrap").hidden = !results.length;
+    $("recent").replaceChildren(...results.map(m => h("button", { class: "tile", onclick: () => loadSaved(m.key) },
+      h("b", {}, m.name), h("span", { class: "muted small" }, [m.category, (m.address || "").split(",").slice(-2, -1)[0]].filter(Boolean).join(", ")), h("br"),
+      h("span", { class: "small" }, `${m.google_rating ? "Google " + m.google_rating + ", " : ""}fair rating ${Number(m.fair_rating).toFixed(1)}`))));
+  }).catch(() => {});
+}
+function remember(entry) {  // this browser's own list of places
+  const list = (store.get("recents") || []).filter(m => m.key !== entry.key);
+  store.set("recents", [entry, ...list].slice(0, MY_RECENTS_MAX));
+}
+function drawSuggest(note) {
+  const box = $("suggest");
+  box.hidden = !note && !hits.length; $("q").setAttribute("aria-expanded", String(!box.hidden));
+  box.replaceChildren(...(note ? [h("li", { class: "note" }, note)] : hits.map((x, i) => h("li", { role: "option", id: "opt" + i, "aria-selected": String(i === active), onmousedown: e => { e.preventDefault(); choose(x); } },
+    h("span", {}, h("b", {}, x.name), h("br"), h("span", { class: "muted small" }, [x.category, x.address].filter(Boolean).join(", "))),
+    x.rating && h("span", { class: "small", style: "white-space:nowrap" }, `${x.rating}★ (${x.reviews})`)))));
+  $("q").setAttribute("aria-activedescendant", active >= 0 ? "opt" + active : "");
+}
+$("q").oninput = () => {
+  const text = $("q").value.trim(); clearTimeout(timer); hits = []; active = -1;
+  if (looksPasted(text)) return drawSuggest("Press Enter to open this link.");
+  if (text.length < SUGGEST_MIN_CHARS) return drawSuggest("");
+  drawSuggest("Searching…");
+  timer = setTimeout(async () => {
+    const mine = ++seq;
+    try {
+      const { results } = await api(`/api/suggest?q=${encodeURIComponent(text)}&near=${encodeURIComponent($("near").value.trim())}&st=${st}`);
+      if (mine !== seq) return;  // a newer keystroke already asked
+      hits = results; active = hits.length ? 0 : -1;
+      drawSuggest(hits.length ? "" : "No business found. Add a city in “Near”, or paste a Google Maps link.");
+    } catch (err) { if (mine === seq) drawSuggest(err.message); }
+  }, SUGGEST_DELAY_MS);
+};
+$("near").onchange = () => { localStorage.setItem("near", $("near").value.trim()); $("q").oninput(); };
+$("q").onkeydown = e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (hits.length) { active = (active + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length; drawSuggest(""); } }
+  if (e.key === "Escape") { hits = []; drawSuggest(""); }
+  if (e.key === "Enter") { e.preventDefault(); submitSearch(); }  // two inputs and no button: the browser will not submit by itself
+};
+$("q").onblur = () => setTimeout(() => { $("suggest").hidden = true; }, 150);
+$("q").onfocus = () => { if (hits.length) drawSuggest(""); };
+$("f-search").onsubmit = e => { e.preventDefault(); submitSearch(); };
+function submitSearch() {
+  const text = $("q").value.trim();
+  if (looksPasted(text)) return begin({ q: text });
+  if (active >= 0 && hits[active]) return choose(hits[active]);
+  fail("e-start", text.length < SUGGEST_MIN_CHARS ? "Type at least 3 letters of the business name." : "Pick a business from the list, or paste a Google Maps link.");
+}
+function choose(pick) { $("suggest").hidden = true; begin({ pick, st }); st = crypto.randomUUID(); }
+async function begin(body) {
+  fail("e-start", "");
+  try { job = await api("/api/place", body); job.pick = body.pick; follow(); }
+  catch (err) { show("v-start"); fail("e-start", err.message); }
+}
+
+async function follow() {  // poll the job until it needs the visitor or finishes
+  const pick = job.pick;
+  while (true) {
+    job.pick = pick;
+    if (job.stage === "error") { show("v-start"); fail("e-start", job.error); return; }
+    if (job.stage === "ready") return showReady();
+    if (job.stage === "done") return showResult(job.result);
+    show("v-progress");
+    $("p-title").textContent = job.stage === "matching" ? "Finding the business" : "Auditing " + (job.place ? job.place.name : "the reviews");
+    $("p-label").textContent = job.total ? `${job.label}: ${job.done} of ${job.total}` : (job.label || "Starting");
+    $("p-bar").style.width = (job.total ? Math.round(100 * job.done / job.total) : 4) + "%";
+    $("p-note").textContent = job.stage === "matching" ? "Opening the Google Maps listing. A few seconds." : "Reading, then judging, then writing the verdict. A few minutes for a busy place; you can leave this tab open.";
+    await new Promise(r => setTimeout(r, 1500));
+    try { job = await api("/api/job/" + job.id); } catch (err) { show("v-start"); fail("e-start", err.message); return; }
+  }
+}
+
+// --- setup: sources, cost, keys ------------------------------------------------
+function showReady() {
+  const p = job.place;
+  show("v-ready"); fail("e-run", job.error || "");
+  $("r-name").textContent = p.name;
+  $("r-sub").textContent = [p.category, p.address].filter(Boolean).join(", ");
+  remember({ key: job.key, name: p.name, address: p.address, pick: job.pick || { id: job.sources[0].id, ...p }, audited: !!job.saved });
+  $("f-run").reset();
+  $("r-saved").hidden = !job.saved;
+  if (job.saved) { $("b-saved").textContent = `Open the audit made on ${job.saved.slice(0, 10)}, at no cost`; $("b-saved").onclick = () => loadSaved(job.key); }
+  ticks = new Map(); renderSources();
+  $("per-site").replaceChildren(...job.per_site.choices.map(n => h("option", { value: n, selected: n === job.per_site.default ? "" : null }, n >= job.per_site.total_cap ? `As many as possible (${job.per_site.total_cap} in total)` : `Newest ${n}`)));
+  $("per-site").onchange = costs;
+  for (const k of ["jev", "grok", "pangram"]) $("k-" + k).value = localStorage.getItem("key-" + k) || "";
+  $("remember").checked = !!localStorage.getItem("key-jev");
+  $("use-pangram").checked = false; $("use-pangram").onchange = costs; costs();
+  watchSources(job.id);
+}
+// The review sites answer at different speeds: each row shows a spinner until its site is back.
+let ticks = new Map();
+const srcKey = c => c.source + ":" + c.id;
+function renderSources() {
+  const row = c => h("label", { class: "src" },
+    h("input", { type: "checkbox", checked: (ticks.has(srcKey(c)) ? ticks.get(srcKey(c)) : c.selected) ? "" : null, disabled: c.source === "google" ? "" : null,
+      onchange: e => { ticks.set(srcKey(c), e.target.checked); costs(); } }),
+    c.thumbnail && img(c.thumbnail),
+    h("span", {}, h("span", { class: "badge" }, SOURCES[c.source]), " ", h("b", {}, c.name || "…"), h("br"),
+      h("span", { class: "muted small" }, [c.address, c.rating ? `${c.rating}★ from ${plural(c.reviews || 0, "review")}` : "", c.why].filter(Boolean).join(". ")),
+      c.link && h("span", { class: "small" }, " ", h("a", { href: c.link, target: "_blank", rel: "noopener noreferrer" }, "Check the listing"))));
+  // confirmed listings are shown; other search hits wait behind "Other possible listings" so they do not look like matches
+  const sure = job.sources.filter(c => c.selected), maybe = job.sources.filter(c => !c.selected);
+  const open = $("srcs").querySelector("details")?.open;
+  const waiting = (job.searching || []).map(k => h("div", { class: "src", style: "cursor:default" }, h("span", { class: "spin", "aria-hidden": "true" }),
+    h("span", {}, h("span", { class: "badge" }, SOURCES[k]), " ", h("span", { class: "muted" }, "Looking for this business…"))));
+  const none = Object.keys(SOURCES).filter(k => k !== "google" && !(job.searching || []).includes(k) && !(job.unsearched || []).includes(k) && !job.sources.some(c => c.source === k));
+  $("srcs").replaceChildren(...sure.map(row), ...waiting,
+    maybe.length ? h("details", { style: "margin-top:12px", open: open ? "" : null }, h("summary", { class: "small", style: "cursor:pointer" }, `Other possible listings (${maybe.length}). Tick one only if it is this business.`), ...maybe.map(row)) : "",
+    (job.unsearched || []).length ? h("p", { class: "small", style: "margin-top:10px" }, `${job.unsearched.map(k => SOURCES[k]).join(" and ")} did not answer just now. Search again in a few minutes to include ${job.unsearched.length > 1 ? "them" : "it"}.`) : "",
+    none.length ? h("p", { class: "muted small", style: "margin-top:10px" }, `No matching listing on ${none.map(k => SOURCES[k]).join(" or ")}.`) : "");
+}
+async function watchSources(id) {  // keep filling the list in while sites are still answering; typed keys are left alone
+  while (job && job.id === id && job.stage === "ready" && !$("v-ready").hidden && ((job.searching || []).length || !job.sample)) {
+    await new Promise(r => setTimeout(r, 1200));
+    if (!job || job.id !== id || $("v-ready").hidden) return;
+    let fresh; try { fresh = await api("/api/job/" + id); } catch { return; }
+    if (job.id !== id || job.stage !== "ready") return;
+    if (fresh.stage === "error") { home(); fail("e-start", fresh.error); return; }
+    Object.assign(job, { sources: fresh.sources, searching: fresh.searching, unsearched: fresh.unsearched, sample: fresh.sample, place: fresh.place });
+    $("r-name").textContent = job.place.name || $("r-name").textContent; $("r-sub").textContent = [job.place.category, job.place.address].filter(Boolean).join(", ");
+    renderSources(); costs();
+  }
+}
+const picked = () => job.sources.filter(c => ticks.has(srcKey(c)) ? ticks.get(srcKey(c)) : c.selected);
+function costs() {
+  const srcs = picked(), pr = job.pricing, pg = $("use-pangram").checked;
+  const cap = Math.min(+$("per-site").value, Math.floor(job.per_site.total_cap / Math.max(srcs.length, 1)));
+  const n = srcs.reduce((t, c) => t + Math.min(c.reviews || cap, cap), 0);
+  const sized = !!job.sample, pangram = sized ? n * job.sample.pangram_usd_per_review : 0;
+  const read = Math.round(n * pr.genuine_share_estimate);
+  $("row-pangram").hidden = !pg; $("k-pangram").required = pg;
+  $("pangram-label").replaceChildren(h("span", {}, h("b", {}, sized ? `Also check long reviews for AI-written text with Pangram, about +${usd(pangram)}` : "Also check long reviews for AI-written text with Pangram (working out the cost…)"), h("br"),
+    h("span", { class: "muted small" }, sized ? `Optional. Only reviews of ${pr.pangram_min_words}+ words can be checked, roughly ${Math.round(job.sample.long_share * 100)}% of them here. It stops before spending more than ${usd(Math.max(0.5, pangram * 1.25))}.` : "Optional.")));
+  const rows = [[`Jev judges each of about ${n} reviews`, n * pr.jev_usd_per_review], [`Grok reads only the ones Jev tags genuine (about ${read}) and writes the verdict`, read * pr.grok_usd_per_review + pr.grok_usd_fixed]];
+  if (pg) rows.push(["Pangram checks the long reviews", pangram]);
+  const total = rows.reduce((s, r) => s + r[1], 0);
+  $("cost").replaceChildren(...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", { class: "num" }, usd(r[1])))),
+    h("tr", { class: "total" }, h("td", {}, `Total for ${plural(srcs.length, "site")}, about`), h("td", { class: "num" }, usd(total))));
+  $("b-run").textContent = `Run the audit, about ${usd(total)}`;
+}
+$("f-run").onsubmit = async e => {
+  e.preventDefault(); fail("e-run", ""); $("b-run").disabled = true;
+  const keys = { jev_key: $("k-jev").value.trim(), grok_key: $("k-grok").value.trim(), pangram_key: $("use-pangram").checked ? $("k-pangram").value.trim() : "" };
+  for (const k of ["jev", "grok", "pangram"]) $("remember").checked && keys[k + "_key"] ? localStorage.setItem("key-" + k, keys[k + "_key"]) : (!$("remember").checked && localStorage.removeItem("key-" + k));
+  const pick = job.pick;
+  try { job = await api("/api/analyze", { job: job.id, sources: picked().map(c => ({ source: c.source, id: c.id })), per_site: +$("per-site").value, ...keys }); job.pick = pick; follow(); }
+  catch (err) { fail("e-run", err.message); }
+  $("b-run").disabled = false;
+};
+
+// --- result ------------------------------------------------------------------
+async function loadSaved(key) {
+  try { showResult(await api("/api/result/" + key)); } catch (err) { home(); fail("e-start", err.message); }
+}
+function showResult(res) {
+  result = res;
+  view = { tags: new Set(GENUINE), stars: new Set(), sources: new Set(), topics: new Set(), problem: false, photos: false, recent: false, replied: false, find: "", sort: "trust", page: 1 };
+  const n = res.numbers, s = res.summary, p = res.place, srcs = Object.entries(n.sources);
+  history.replaceState(null, "", "?place=" + res.key);
+  remember({ key: res.key, name: p.name, address: p.address, audited: true });
+  show("v-result"); $("find").value = ""; $("sort").value = "trust";
+  const listed = srcs.filter(([, v]) => v.rating).map(([k, v]) => `${v.rating} on ${SOURCES[k].replace(" Maps", "")}`);
+  $("x-headline").textContent = `${listed.length ? "Rated " + listed.join(", ").replace(/, ([^,]*)$/, " and $1") : "The listed rating"}. The reviews you can trust say ${Number(s.fair_rating).toFixed(1)}.`;
+  $("x-place").textContent = [p.name, p.category, p.address].filter(Boolean).join(", ");
+  $("x-sources").replaceChildren(
+    h("tr", {}, h("th", {}, "Site"), h("th", { class: "num" }, "Listed rating"), h("th", { class: "num" }, "Reviews read"), h("th", { class: "num" }, "Read as genuine"), h("th", { class: "num" }, "Their average")),
+    ...srcs.map(([k, v]) => h("tr", {}, h("td", {}, v.link ? h("a", { href: v.link, target: "_blank", rel: "noopener noreferrer" }, SOURCES[k]) : SOURCES[k]),
+      h("td", { class: "num" }, v.rating ? `${v.rating} (${v.reviews ?? "?"})` : "n/a"), h("td", { class: "num" }, v.read), h("td", { class: "num" }, v.genuine), h("td", { class: "num" }, v.genuine_only_rating ?? "n/a"))),
+    srcs.length > 1 && h("tr", { class: "total" }, h("td", {}, "All sites"), h("td", { class: "num" }, ""), h("td", { class: "num" }, n.reviews),
+      h("td", { class: "num" }, GENUINE.reduce((t, k) => t + (n.verdicts[k] || 0), 0)), h("td", { class: "num" }, n.genuine_only_rating ?? "n/a")));
+  $("x-verdict").textContent = s.verdict;
+  $("x-more").textContent = [s.fair_rating_reason, s.source_comparison, s.who_it_suits].filter(Boolean).join(" ");
+  $("x-problems").replaceChildren(...(s.problems_to_watch || []).map(x => h("li", {}, h("b", {}, x.problem), h("br"),
+    h("span", { class: "muted" }, [x.how_often && x.how_often.replace(/[.\s]*$/, "."), x.recent ? "Still happening recently." : "", (x.example_dates || []).length ? "Reviews from " + x.example_dates.slice(0, 4).join(", ") + "." : ""].filter(Boolean).join(" ")))));
+  if (!(s.problems_to_watch || []).length) $("x-problems").replaceChildren(h("li", { class: "muted" }, "No recurring problem was reported in credible reviews."));
+  $("x-strengths").replaceChildren(...(s.strengths || []).map(x => h("li", {}, x)));
+  $("x-patterns-wrap").hidden = !(s.manipulation_patterns || []).length;
+  $("x-patterns").replaceChildren(...(s.manipulation_patterns || []).map(x => h("li", {}, h("b", {}, x.pattern), h("br"), h("span", { class: "muted" }, x.evidence))));
+  const skipped = (res.skipped || []).map(k => SOURCES[k]);
+  $("x-foot").textContent = (skipped.length ? `${skipped.join(" and ")} did not return reviews during this audit, so ${skipped.length > 1 ? "they are" : "it is"} not included. ` : "") + `Audit made ${res.generated.slice(0, 10)}. The Jev model tagged and weighted every review; Grok read only the ${n.read_by_grok ?? "genuine"} tagged genuine and wrote the summary. Both can be wrong, so read the reviews that matter to you. ${n.pangram_checked ? plural(n.pangram_checked, "long review") + " checked with Pangram." : "Pangram was not used."}`;
+  draw();
+}
+$("b-share").onclick = async () => { try { await navigator.clipboard.writeText(location.href); $("share-done").hidden = false; setTimeout(() => $("share-done").hidden = true, 2500); } catch { prompt("Copy this link", location.href); } };
+$("find").oninput = () => { view.find = $("find").value.trim().toLowerCase(); view.page = 1; draw(true); };
+$("sort").onchange = () => { view.sort = $("sort").value; view.page = 1; draw(true); };
+
+function matches(r) {
+  const yearAgo = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  return view.tags.has(r.jev.verdict) && (!view.stars.size || view.stars.has(r.stars)) && (!view.sources.size || view.sources.has(r.source))
+    && (!view.topics.size || view.topics.has(r.jev.topic)) && (!view.problem || r.jev.reports_problem > 0.5) && (!view.photos || r.photos.length)
+    && (!view.recent || r.date >= yearAgo) && (!view.replied || r.owner_reply)
+    && (!view.find || `${r.title || ""} ${r.text || ""} ${r.author.name || ""}`.toLowerCase().includes(view.find));
+}
+const SORTS = { trust: (a, b) => b.jev.weight - a.jev.weight || b.date.localeCompare(a.date), new: (a, b) => b.date.localeCompare(a.date), old: (a, b) => a.date.localeCompare(b.date),
+  low: (a, b) => a.stars - b.stars || b.jev.weight - a.jev.weight, high: (a, b) => b.stars - a.stars || b.jev.weight - a.jev.weight, helpful: (a, b) => b.likes - a.likes || b.jev.weight - a.jev.weight };
+
+function draw(listOnly) {
+  const n = result.numbers, all = Object.keys(TAGS), allOn = view.tags.size === all.length;
+  const same = keys => keys.length === view.tags.size && keys.every(k => view.tags.has(k));
+  const setTags = keys => { view.tags = new Set(keys); view.page = 1; draw(); };
+  const chip = (label, on, fn, dot) => h("button", { class: "chip" + (on ? " on" : ""), "aria-pressed": String(!!on), onclick: fn }, dot && h("span", { class: "dot", style: `background:var(--${dot})` }), label);
+  const toggle = (set, v) => () => { set.has(v) ? set.delete(v) : set.add(v); view.page = 1; draw(); };
+  const flip = key => () => { view[key] = !view[key]; view.page = 1; draw(); };
+  if (!listOnly) {
+    // the bar: one segment per tag, width = share of reviews; doubles as the filter
+    $("sieve").className = "sieve" + (allOn ? "" : " filtered");
+    $("sieve").replaceChildren(...Object.entries(TAGS).filter(([k]) => n.verdicts[k]).map(([k, t]) =>
+      h("button", { class: view.tags.has(k) ? "on" : "", style: `flex:${n.verdicts[k]} 0 0;background:var(--${t.css})`, title: `${t.label}: ${n.verdicts[k]}`, "aria-label": `${t.label}: ${plural(n.verdicts[k], "review")}`, onclick: () => setTags([k]) })));
+    $("legend").replaceChildren(chip(`Genuine and likely genuine ${GENUINE.reduce((t, k) => t + (n.verdicts[k] || 0), 0)}`, same(GENUINE), () => setTags(GENUINE)),
+      ...Object.entries(TAGS).filter(([k]) => n.verdicts[k]).map(([k, t]) => chip(`${t.label} ${n.verdicts[k]}`, same([k]), () => setTags([k]), t.css)),
+      chip(`All ${n.reviews}`, allOn, () => setTags(all)));
+    const srcs = Object.keys(n.sources);
+    $("f-source").hidden = srcs.length < 2;
+    $("f-source").replaceChildren(h("span", { class: "muted small" }, "Site"), ...srcs.map(k => chip(`${SOURCES[k]} ${n.sources[k].read}`, view.sources.has(k), toggle(view.sources, k))));
+    $("f-stars").replaceChildren(h("span", { class: "muted small" }, "Stars"), ...[5, 4, 3, 2, 1].map(s => chip(`${s}★ ${n.stars[s] || 0}`, view.stars.has(s), toggle(view.stars, s))));
+    $("f-more").replaceChildren(h("span", { class: "muted small" }, "Show only"), chip("Mentions a problem", view.problem, flip("problem")), chip("Has photos", view.photos, flip("photos")),
+      chip("From the last 12 months", view.recent, flip("recent")), chip("Business replied", view.replied, flip("replied")));
+    $("f-topic").replaceChildren(h("span", { class: "muted small" }, "About"), ...Object.entries(TOPICS).map(([k, label]) => chip(label, view.topics.has(k), toggle(view.topics, k))));
+  }
+  const list = result.reviews.filter(matches).sort(SORTS[view.sort]);
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE)); view.page = Math.min(view.page, pages);
+  const names = allOn ? "" : same(GENUINE) ? "genuine and likely genuine " : [...view.tags].map(k => TAGS[k].label.toLowerCase()).join(", ") + " ";
+  $("x-list-title").textContent = `${list.length} ${names}review${list.length === 1 ? "" : "s"}${pages > 1 ? `, page ${view.page} of ${pages}` : ""}`;
+  $("x-list").replaceChildren(...(list.length ? list.slice((view.page - 1) * PAGE_SIZE, view.page * PAGE_SIZE).map(card)
+    : [h("p", { class: "muted", style: "padding:18px 0" }, "No reviews match these filters. Clear a filter or the search to see more.")]));
+  // numbered pages: first, last and two either side of the current one
+  const go = p => () => { view.page = p; draw(true); $("x-list-title").focus({ preventScroll: true }); $("x-list-title").scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const nums = [...new Set([1, pages, view.page - 2, view.page - 1, view.page, view.page + 1, view.page + 2].filter(p => p >= 1 && p <= pages))].sort((a, b) => a - b);
+  const btns = []; nums.forEach((p, i) => { if (i && p - nums[i - 1] > 1) btns.push(h("span", { class: "muted" }, "…")); btns.push(h("button", { "aria-current": p === view.page ? "page" : null, "aria-label": "Page " + p, onclick: go(p) }, p)); });
+  $("pager").hidden = pages < 2;
+  $("pager").replaceChildren(h("button", { disabled: view.page === 1 ? "" : null, onclick: go(view.page - 1) }, "Previous"), ...btns, h("button", { disabled: view.page === pages ? "" : null, onclick: go(view.page + 1) }, "Next"));
+}
+function marked(text) {  // highlight the search term, still as text nodes
+  if (!view.find) return [text];
+  const out = [], low = text.toLowerCase(); let i = 0, j;
+  while ((j = low.indexOf(view.find, i)) >= 0) { out.push(text.slice(i, j), h("mark", {}, text.slice(j, j + view.find.length))); i = j + view.find.length; }
+  return [...out, text.slice(i)];
+}
+function whyPop(r) {
+  const t = TAGS[r.jev.verdict] || TAGS.empty, conf = r.jev.verdict_confidence;
+  return h("span", { class: "pop", role: "tooltip" }, h("p", {}, t.means),
+    ...SIGNALS.map(([k, label]) => h("span", { class: "sig" }, h("span", {}, label), h("i", {}, h("b", { style: `width:${Math.round(r.jev[k] * 100)}%` })), h("span", {}, Math.round(r.jev[k] * 100) + "%"))),
+    r.pangram && h("p", { style: "margin:10px 0 0" }, `Pangram's detector reads the text as ${String(r.pangram.prediction_short).toLowerCase()}.`),
+    h("p", { style: "margin:10px 0 0;opacity:.75" }, `How the judging model answered about this review${conf != null ? `. It was ${conf >= 0.66 ? "sure" : conf >= 0.33 ? "fairly sure" : "unsure"} of the tag` : ""}.`));
+}
+function card(r) {
+  const t = TAGS[r.jev.verdict] || TAGS.empty, a = r.author, long = (r.text || "").length > 480;
+  const text = r.text ? h("p", { class: "text" + (long && !view.find ? " clamp" : "") }, marked(r.text)) : h("p", { class: "muted small", style: "margin:8px 0" }, "Stars only, no text.");
+  const facts = [a.reviews != null && plural(a.reviews, "review"), a.photos ? plural(a.photos, "photo") : "", ...Object.entries(a.facts || {}).map(([k, v]) => v === true ? k : `${k}: ${v}`)].filter(Boolean);
+  const notes = [TOPICS[r.jev.topic], r.likes ? `${r.likes} found it helpful` : "", ...Object.entries(r.facts || {}).map(([k, v]) => v === true ? k : `${k}: ${v}`)].filter(Boolean);
+  return h("article", { class: "review" },
+    avatar(a),
+    h("div", {},
+      h("div", { class: "who" }, h("button", { class: "name", title: "See this reviewer's profile and other reviews", onclick: () => openProfile(r) }, a.name || "Someone"), h("span", { class: "muted small" }, facts.join(", "))),
+      h("div", { class: "meta" },
+        h("span", { class: "stars", "aria-label": `${r.stars} stars` }, "★".repeat(r.stars) + "☆".repeat(5 - r.stars)),
+        h("span", { class: "why" }, h("button", { class: "tag " + t.css, style: `background:var(--${t.css})`, "aria-label": `${t.label}. Why?`, onclick: e => { const w = e.target.parentNode, was = w.classList.contains("open"); closePops(); w.classList.toggle("open", !was); e.stopPropagation(); } }, t.label), whyPop(r)),
+        h("span", {}, r.date), h("span", { class: "badge" }, SOURCES[r.source])),
+      r.title && h("h3", {}, marked(r.title)),
+      text,
+      long && !view.find && h("button", { class: "link small", onclick: e => { text.classList.toggle("clamp"); e.target.textContent = text.classList.contains("clamp") ? "Read the whole review" : "Show less"; } }, "Read the whole review"),
+      r.photos.length > 0 && h("div", { class: "shots" }, ...r.photos.map((u, i) => h("button", { "aria-label": `Open photo ${i + 1} of ${r.photos.length}`, onclick: () => openPhotos(r.photos, i) }, img(thumb(u))))),
+      r.owner_reply && h("details", { class: "reply" }, h("summary", {}, `Reply from the business${r.owner_reply.date ? ", " + r.owner_reply.date : ""}`), h("p", { style: "margin-top:6px" }, r.owner_reply.text)),
+      h("div", { class: "foot" },
+        h("span", { title: "How much the model says this review should count" }, "Counts for", h("span", { class: "meter" }, h("i", { style: `width:${Math.round(r.jev.weight * 100)}%` }))),
+        ...notes.map(x => h("span", {}, x)),
+        r.link && h("a", { href: r.link, target: "_blank", rel: "noopener noreferrer" }, `Open on ${SOURCES[r.source]}`))));
+}
+
+const closePops = () => document.querySelectorAll(".why.open").forEach(w => w.classList.remove("open"));
+document.addEventListener("click", closePops);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePops(); });
+
+// --- reviewer profile and photo viewer ------------------------------------------
+for (const d of document.querySelectorAll("dialog")) {
+  d.addEventListener("click", e => { if (e.target === d || e.target.hasAttribute("data-close")) d.close(); });
+}
+async function openProfile(r) {
+  const a = r.author, body = $("profile-body");
+  const here = result.reviews.filter(x => x.source === r.source && x.author.id && x.author.id === a.id);
+  const facts = [a.reviews != null && plural(a.reviews, "review") + ` on ${SOURCES[r.source]}`, a.photos ? plural(a.photos, "photo") : "", ...Object.entries(a.facts || {}).map(([k, v]) => v === true ? k : `${k}: ${v}`)].filter(Boolean);
+  const head = [h("div", { style: "display:flex;gap:14px;align-items:center" }, avatar(a),
+      h("div", {}, h("h3", { style: "font-size:1.3rem" }, a.name || "Someone"), h("span", { class: "muted small" }, facts.join(", ")))),
+    h("p", { style: "margin-top:14px" }, `The model put the chance that this account is an ordinary real person at ${Math.round(r.jev.reviewer_credible * 100)}%.`,
+      here.length > 1 ? ` This account wrote ${here.length} of the reviews in this audit.` : ""),
+    a.url && h("p", {}, h("a", { href: a.url, target: "_blank", rel: "noopener noreferrer" }, `Open the full profile on ${SOURCES[r.source]}`))];
+  body.replaceChildren(...head); $("profile").showModal();
+  if (r.source !== "google" || !a.id) { body.append(h("p", { class: "muted small" }, `${SOURCES[r.source]} does not share a reviewer's other reviews, so they can only be read on the profile itself.`)); return; }
+  const wait = h("p", { class: "muted" }, "Reading their other reviews…"); body.append(wait);
+  try {
+    const p = await api(`/api/reviewer?source=google&id=${encodeURIComponent(a.id)}`);
+    const rated = p.reviews.filter(x => x.stars), five = rated.filter(x => x.stars === 5).length, types = new Set(p.reviews.map(x => x.type).filter(Boolean));
+    wait.replaceWith(
+      h("p", {}, [p.local_guide && `Local Guide level ${p.level}`, p.points && `${p.points} points`, p.contributions.photos && plural(p.contributions.photos, "photo"), p.contributions.ratings && `${p.contributions.ratings} star-only ratings`].filter(Boolean).join(", ")),
+      rated.length ? h("p", {}, `Of their ${plural(rated.length, "most recent review")}, ${five} gave 5 stars, across ${plural(types.size, "kind")} of place.`) : h("p", { class: "muted" }, "No other public reviews."),
+      ...p.reviews.map(x => h("div", { class: "mini" }, h("b", {}, x.place || "A place"), " ", h("span", { class: "stars" }, "★".repeat(x.stars || 0)), h("br"),
+        h("span", { class: "muted small" }, [x.type, x.address, x.when].filter(Boolean).join(", ")), x.text && h("p", { class: "small", style: "margin:6px 0 0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden" }, x.text),
+        x.link && h("a", { class: "small", href: x.link, target: "_blank", rel: "noopener noreferrer" }, "Read it on Google Maps"))));
+  } catch (err) { wait.textContent = err.message; }
+}
+let shots = [], shot = 0;
+function openPhotos(list, i) { shots = list; shot = i; paint(); $("lightbox").showModal(); }
+function paint() { $("lb-img").src = shots[shot]; $("lb-img").referrerPolicy = "no-referrer"; $("lb-count").textContent = `${shot + 1} of ${shots.length}`; $("lb-prev").hidden = $("lb-next").hidden = shots.length < 2; }
+$("lb-prev").onclick = () => { shot = (shot + shots.length - 1) % shots.length; paint(); };
+$("lb-next").onclick = () => { shot = (shot + 1) % shots.length; paint(); };
+$("lightbox").addEventListener("keydown", e => { if (e.key === "ArrowLeft") $("lb-prev").click(); if (e.key === "ArrowRight") $("lb-next").click(); });
+
+// a shared link (?place=...) opens the saved audit directly
+const shared = new URLSearchParams(location.search).get("place");
+if (shared && /^[A-Za-z0-9_-]{5,220}$/.test(shared)) loadSaved(shared); else home();
+</script>
+</body>
+</html>
