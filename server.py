@@ -213,7 +213,12 @@ def start_analyze(body):
     if not jev or not grok:
         raise s.UserError("A Jev key and a Grok key are both needed to run the audit.")
     p.check_keys(jev, grok, pangram)
-    job.update(stage="working", label="Reading reviews", done=0, total=0, error=None)
+    with lock:  # checked and changed together, so a double click cannot start (and bill) the same audit twice
+        if job["stage"] != "ready":
+            raise s.UserError("This audit is already running.")
+        if sum(j["stage"] in ("matching", "working") for j in jobs.values()) >= MAX_ACTIVE_JOBS:
+            raise s.UserError("The server is busy with other audits. Try again in a few minutes.")
+        job.update(stage="working", label="Reading reviews", done=0, total=0, error=None)
 
     def work():
         job["_sized"].wait(120)  # the Google reading that sizes the Pangram budget may still be running

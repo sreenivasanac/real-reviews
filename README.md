@@ -42,7 +42,7 @@ Locally the fetch uses the signed-in `treg` CLI's token.
 ./deploy/set-token.sh
 ```
 
-The second script asks for a treg token with hidden input and writes it to `~/apps/real-reviews/.env` on the server. `GOOGLE_PLACES_API_KEY` (a Google Cloud key restricted to the Places API (New)) goes in the same file. Optional there: `PLACES_DAILY_CALL_CAP` and `TREG_DAILY_CALL_CAP` (default 6000 calls, about $1 a day).
+The second script asks for a treg token with hidden input and writes it to `~/apps/real-reviews/.env` on the server. `GOOGLE_PLACES_API_KEY` (a Google Cloud key restricted to the Places API (New)) goes in the same file. Optional there: `TREG_DAILY_CALL_CAP` (default 6000 calls, about $1 a day) and `PLACES_DAILY_CALL_CAP` (default 3000 calls).
 
 ## Limits and known gaps
 

@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from http.client import HTTPException
 
 # --- config -------------------------------------------------------------------
 TREG_URL = "https://treg.to/call"
@@ -69,7 +70,7 @@ def http(url, headers=None, body=None, tries=4, timeout=120):
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or attempt == tries - 1:
                 raise RuntimeError(f"{host} returned {e.code}: {e.read()[:200].decode(errors='replace')}") from None
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        except (OSError, HTTPException, json.JSONDecodeError):  # OSError covers URLError, timeouts and dropped connections
             if attempt == tries - 1:
                 raise RuntimeError(f"{host} did not answer") from None
         time.sleep(2 ** attempt)

@@ -234,7 +234,7 @@
 <script>
 // --- config ------------------------------------------------------------------
 const APP_NAME = "Review Sieve";
-const PAGE_SIZE = 20, SUGGEST_DELAY_MS = 200, SUGGEST_MIN_CHARS = 3, MY_RECENTS_MAX = 8;
+const PAGE_SIZE = 20, SUGGEST_DELAY_MS = 200, SUGGEST_MIN_CHARS = 3, POLL_RETRIES = 5, MY_RECENTS_MAX = 8;
 const SOURCES = { google: "Google Maps", yelp: "Yelp", tripadvisor: "Tripadvisor", trustpilot: "Trustpilot" };
 const TAGS = {  // order = order in the composition bar; `means` is the first line of the "why" popover
   genuine_detailed: { label: "Genuine", css: "detailed", means: "Reads as a real customer's first-hand account, with concrete details or photos of their own visit." },
@@ -288,11 +288,12 @@ let job = null, result = null, view = null;
 $("brand").textContent = APP_NAME; document.title = APP_NAME;
 $("restart").onclick = () => { history.replaceState(null, "", location.pathname); home(); };
 $("near").value = localStorage.getItem("near") || "";
-let hits = [], active = -1, timer = null, seq = 0;
+let hits = [], active = -1, timer = null, seq = 0, run = 0;  // run: which follow() loop owns the page
 let st = crypto.randomUUID();  // one token per typing session, renewed after a pick (how Google bills autocomplete)
 const looksPasted = t => /https?:\/\/|goo\.gl|0x[0-9a-f]+:0x|^ChIJ/i.test(t);
 
 function home() {
+  run++;
   show("v-start"); fail("e-start", "");
   const mine = store.get("recents") || [];
   $("mine-wrap").hidden = !mine.length;
@@ -319,11 +320,11 @@ function drawSuggest(note) {
 }
 $("q").oninput = () => {
   const text = $("q").value.trim(); clearTimeout(timer); hits = []; active = -1;
+  const mine = ++seq;  // every keystroke outdates the answers still on their way
   if (looksPasted(text)) return drawSuggest("Press Enter to open this link.");
   if (text.length < SUGGEST_MIN_CHARS) return drawSuggest("");
   drawSuggest("Searching…");
   timer = setTimeout(async () => {
-    const mine = ++seq;
     try {
       const { results } = await api(`/api/suggest?q=${encodeURIComponent(text)}&near=${encodeURIComponent($("near").value.trim())}&st=${st}`);
       if (mine !== seq) return;  // a newer keystroke already asked
@@ -355,7 +356,8 @@ async function begin(body) {
 }
 
 async function follow() {  // poll the job until it needs the visitor or finishes
-  const pick = job.pick;
+  const pick = job.pick, mine = ++run;
+  let misses = 0;
   while (true) {
     job.pick = pick;
     if (job.stage === "error") { show("v-start"); fail("e-start", job.error); return; }
@@ -366,8 +368,10 @@ async function follow() {  // poll the job until it needs the visitor or finishe
     $("p-label").textContent = job.total ? `${job.label}: ${job.done} of ${job.total}` : (job.label || "Starting");
     $("p-bar").style.width = (job.total ? Math.round(100 * job.done / job.total) : 4) + "%";
     $("p-note").textContent = job.stage === "matching" ? "Opening the Google Maps listing. A few seconds." : "Reading, then judging, then writing the verdict. A few minutes for a busy place; you can leave this tab open.";
-    await new Promise(r => setTimeout(r, 1500));
-    try { job = await api("/api/job/" + job.id); } catch (err) { show("v-start"); fail("e-start", err.message); return; }
+    await new Promise(r => setTimeout(r, 1500 * (misses + 1)));
+    if (mine !== run) return;  // the visitor left, or another audit took over
+    try { const next = await api("/api/job/" + job.id); if (mine !== run) return; job = next; misses = 0; }
+    catch (err) { if (++misses >= POLL_RETRIES) { show("v-start"); fail("e-start", err.message); return; } }  // a network blip must not drop a paid audit
   }
 }
 
