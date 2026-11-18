@@ -44,7 +44,7 @@ SUGGEST_CACHE_SECONDS = 24 * 3600
 # Used when GOOGLE_PLACES_API_KEY is set; without it suggestions fall back to treg's Maps keyword search.
 PLACES_URL = "https://places.googleapis.com/v1"
 PLACES_DAILY_CALL_CAP = int(os.environ.get("PLACES_DAILY_CALL_CAP", "3000"))  # ceiling on the Google bill
-PLACES_FIELDS = "id,displayName,formattedAddress,nationalPhoneNumber,websiteUri,location,rating,userRatingCount,googleMapsUri,primaryTypeDisplayName"
+PLACES_FIELDS = "id,displayName,formattedAddress,nationalPhoneNumber,websiteUri,location,rating,userRatingCount,googleMapsUri,primaryTypeDisplayName,addressComponents"
 SESSION_TOKEN = re.compile(r"^[A-Za-z0-9_-]{8,36}$")  # groups one typing session's requests into one billed unit
 HISTORY_MAX, HISTORY_LIMIT, HISTORY_WORKERS = 120, 15, 16
 TRUSTPILOT_PROBE_DEPTH, TRUSTPILOT_PROBE_WAIT_SECONDS, TRUSTPILOT_WAIT_SECONDS = 20, 35, 150
@@ -144,7 +144,8 @@ def place_details(place_id, session=""):
     if not r:
         return None
     loc = r.get("location") or {}
-    return {"name": (r.get("displayName") or {}).get("text"), "address": r.get("formattedAddress"),
+    city = next((c.get("longText") for c in r.get("addressComponents") or [] if "locality" in (c.get("types") or [])), None)
+    return {"city": city, "name": (r.get("displayName") or {}).get("text"), "address": r.get("formattedAddress"),
             "category": (r.get("primaryTypeDisplayName") or {}).get("text"), "phone": r.get("nationalPhoneNumber"),
             "website": r.get("websiteUri"), "lat": loc.get("latitude"), "lon": loc.get("longitude"),
             "link": r.get("googleMapsUri"), "rating": r.get("rating"), "reviews": r.get("userRatingCount")}
@@ -222,7 +223,7 @@ def site_searchers(place):
     """
     name, address = place.get("name") or "", place.get("address") or ""
     parts = [p.strip() for p in address.split(",") if p.strip()]
-    city = parts[-2] if len(parts) >= 2 else ""
+    city = place.get("city") or (parts[-2] if len(parts) >= 2 else "")  # Google names the city; else read it from the address
     phone = digits(place.get("phone"))
 
     def yelp():

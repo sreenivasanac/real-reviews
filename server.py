@@ -110,7 +110,7 @@ def start_place(body):
         ident = {"place_id": pick["id"]}
         # an autocomplete pick carries only name and address; the site matching needs phone and website
         pick = {**pick, **{k: v for k, v in (s.place_details(pick["id"], text(body.get("st"))) or {}).items() if v is not None}}
-        place = {k: text(pick.get(k)) for k in ("name", "address", "category", "phone", "website", "link")}
+        place = {k: text(pick.get(k)) for k in ("name", "address", "category", "phone", "website", "link", "city")}
         place.update({k: pick.get(k) for k in ("lat", "lon") if isinstance(pick.get(k), (int, float))})
     elif pasted:
         ident, place = pasted, {}
