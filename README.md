@@ -2,6 +2,10 @@
 
 Search for a business; its reviews on Google Maps, Yelp, Tripadvisor and Trustpilot are read and judged by models, and you get an honest rating, the problems to watch for, and every review tagged genuine, generic, empty or suspicious with the reasons. Live at https://reviews.pragnyalabs.com.
 
+| Search | Setup and cost | Audit |
+|---|---|---|
+| ![Search suggestions](docs/screenshots/search.jpg) | ![Sites and cost before running](docs/screenshots/setup.jpg) | ![Audit result](docs/screenshots/result.jpg) |
+
 No hand-written rules: all judging is done by models. Code moves data and computes averages.
 
 | Stage | Through | Who pays |
