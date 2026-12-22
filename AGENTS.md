@@ -2,13 +2,10 @@
 
 Search for a business; its reviews on Google Maps, Yelp, Tripadvisor and Trustpilot are fetched, each is tagged by a model, and a second model writes the verdict from the genuine ones.
 
-## Layout
+## Where things are not obvious
 
-- `sources.py`: the four review sites behind one shape (search, match, fetch, reviewer history). Endpoints and limits are constants at the top.
-- `pipeline.py`: the Jev questions, the Grok prompt, Pangram, and the prices behind the cost estimate.
-- `server.py`: a standard-library web server, in-memory jobs, a disk cache and saved audits in `data/`.
-- `static/index.html`: the whole page. `APP_NAME`, tag labels and signal names are constants at the top of its script.
-- `deploy/`, `deploy.sh`: the systemd unit, the nginx site and the deploy script.
+- `pipeline.py` holds the prices behind the cost estimate, beside the Jev questions and the Grok prompt.
+- Tag labels, signal names and `APP_NAME` are constants at the top of the script in `static/index.html`, which is the whole page.
 
 ## Commands
 
